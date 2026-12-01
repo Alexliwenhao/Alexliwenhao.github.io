@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+  <title>微信 3D bundle harness（wx mock）</title>
+  <style>
+    html, body {
+      margin: 0;
+      height: 100%;
+      overflow: hidden;
+      background: #dedad2;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-family: "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    #scene {
+      display: block;
+      width: min(100vw, 480px);
+      height: min(100vh, 853px);
+      border-radius: 26px;
+      box-shadow: 0 30px 80px rgba(20, 17, 13, 0.18);
+      background: #f3f3f0;
+      touch-action: manipulation;
+    }
+    @media (max-width: 600px), (max-height: 700px) {
+      #scene { width: 100vw; height: 100vh; border-radius: 0; box-shadow: none; }
+    }
+  </style>
+</head>
+<body>
+  <canvas id="scene"></canvas>
+
+  <script>
+    // 最小 wx mock：把 wx canvas 映射到 DOM canvas，验证打包进 bundle.js 的 wx 分支。
+    (function () {
+      const screen = document.getElementById('scene');
+      let first = true;
+      const makeCanvas = (w, h) => {
+        const c = document.createElement('canvas');
+        if (w) c.width = w;
+        if (h) c.height = h;
+        return c;
+      };
+      const touchHandlers = [];
+      window.wx = {
+        createCanvas() {
+          if (first) { first = false; return screen; }
+          return makeCanvas();
+        },
+        createOffscreenCanvas(opt) {
+          return makeCanvas(opt && opt.width, opt && opt.height);
+        },
+        getWindowInfo() {
+          const r = screen.getBoundingClientRect();
+          return {
+            windowWidth: r.width,
+            windowHeight: r.height,
+            pixelRatio: Math.min(2, window.devicePixelRatio || 1)
+          };
+        },
+        onTouchStart(cb) {
+          touchHandlers.push(cb);
+          screen.addEventListener('pointerdown', (e) => {
+            const r = screen.getBoundingClientRect();
+            cb({ touches: [{ clientX: e.clientX - r.left, clientY: e.clientY - r.top }] });
+          });
+        },
+        getStorageSync(k) {
+          try { return localStorage.getItem(k) || ''; } catch (e) { return ''; }
+        },
+        setStorageSync(k, v) {
+          try { localStorage.setItem(k, v); } catch (e) {}
+        },
+        vibrateShort() {},
+        shareAppMessage() {},
+        onWindowResize() {},
+        createInnerAudioContext() {
+          return {
+            src: '',
+            play() {}, stop() {}, pause() {}, destroy() {},
+            onEnded() {}, onError() {}, onCanplay() {},
+            set volume(v) {}, get volume() { return 1; }
+          };
+        }
+      };
+      window.GameGlobal = window;
+    })();
+  </script>
+
+  <!-- CJS bundle：先提供 module.exports 壳，再执行 bundle，最后调用 start() -->
+  <script>window.module = { exports: {} }; window.exports = window.module.exports;</script>
+  <script src="minigame/bundle.js"></script>
+  <script>
+    window.__wxmini = window.module.exports.start();
+  </script>
+</body>
+</html>

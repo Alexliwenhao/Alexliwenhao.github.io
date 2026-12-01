@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+  <title>3D 小游戏入口 harness</title>
+  <style>
+    html, body {
+      margin: 0;
+      height: 100%;
+      overflow: hidden;
+      background: #dedad2;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-family: "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    #scene {
+      display: block;
+      width: min(100vw, 480px);
+      height: min(100vh, 853px);
+      border-radius: 26px;
+      box-shadow: 0 30px 80px rgba(20, 17, 13, 0.18);
+      background: #f3f3f0;
+      touch-action: manipulation;
+    }
+    @media (max-width: 600px), (max-height: 700px) {
+      #scene { width: 100vw; height: 100vh; border-radius: 0; box-shadow: none; }
+    }
+  </style>
+</head>
+<body>
+  <canvas id="scene"></canvas>
+  <script type="module">
+    import { start } from './src/minigame.js';
+    window.__mini = start();
+  </script>
+</body>
+</html>
