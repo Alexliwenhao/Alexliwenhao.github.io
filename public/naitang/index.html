@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#182325"><meta name="robots" content="noindex,nofollow"><title>奶糖 · 在你身边</title>
+<style>
+*{box-sizing:border-box}body,html{margin:0;overflow:hidden;background:#162124;color:#faf6e9;font:14px/1.5 system-ui,'Microsoft YaHei',sans-serif;user-select:none}
+body{height:100vh;height:100dvh;background:radial-gradient(ellipse 68% 67% at 50% 58%,#435152 0,#243235 60%,#121c1f 100%);--fg:#fbf4e6;--edge:#ffffff30;--pill:#172125ab;color:var(--fg)}
+body.light{background:radial-gradient(ellipse 70% 65% at 50% 43%,#fffbf5,#e2dcd0);--fg:#392e25;--edge:#5c473533;--pill:#fffaf1bd}
+canvas{display:block;position:absolute;inset:0;width:100%;height:100%;touch-action:none;outline:none;cursor:grab}canvas:active{cursor:grabbing}header{position:absolute;display:flex;align-items:center;left:clamp(22px,4vw,58px);top:max(4vh,env(safe-area-inset-top));pointer-events:none;gap:15px}h1{font:500 clamp(26px,3.1vw,39px)/1.3 'Songti SC',STSong,'SimSun',serif;margin:0;letter-spacing:.17em}header span{font-size:10px;letter-spacing:.35em;opacity:.7;padding-top:6px}button{font:inherit;color:inherit;cursor:pointer;border:none;outline-offset:3px;background:none;touch-action:manipulation}
+#theme{position:absolute;top:max(4vh,env(safe-area-inset-top));right:clamp(22px,4vw,58px);border-radius:50%;border:1px solid var(--edge);padding:11px;display:flex}svg{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round}
+footer{position:absolute;bottom:max(3.6vh,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:13px;white-space:nowrap}
+nav{display:flex;align-items:center;padding:5px;border:1px solid var(--edge);border-radius:36px;background:var(--pill);backdrop-filter:blur(9px)}nav button{border-radius:26px;min-height:42px;padding:0 clamp(12px,2vw,26px);letter-spacing:.06em;font-size:14px}button[aria-pressed=true]{background:#f4ecda;color:#29241d}.light button[aria-pressed=true]{background:#544131;color:#fff}nav button:hover:not([aria-pressed=true]),#theme:hover{background:#c0b39433}
+#help{text-shadow:0 1px 3px #182226;opacity:.72;letter-spacing:.12em;font-size:12px}
+.light #help{text-shadow:none}#ready{position:absolute;top:48%;width:100%;text-align:center;pointer-events:none;letter-spacing:.14em}
+@media(max-width:580px){nav button{font-size:13px;padding:0 clamp(9px,3.2vw,18px)}footer{bottom:max(4.6vh,env(safe-area-inset-bottom))}#help{font-size:11px}header span{font-size:9px}}
+@media(max-height:530px){footer{bottom:12px}#help{display:none}nav button{min-height:30px;font-size:12px}header span{display:none}}
+</style></head>
+<body><canvas aria-label="奶糖的立体肖像，按方向键旋转，按加减键缩放" tabindex="0"></canvas>
+<header><h1>奶糖</h1><span>NAITANG</span></header><button id="theme" aria-label="切换背景明暗" title="切换背景明暗"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="6"/><path d="M12 1v2m0 18v2M1 12h2m18 0h2M4.2 4.2l1.5 1.5M18.3 18.3l1.5 1.5M4.2 19.8l1.5-1.5M18.3 5.7l1.5-1.5"/></svg></button>
+<div id="ready" role="status">正在加载奶糖的 3D 肖像…</div>
+<footer><div id="help">拖动旋转　·　滚轮或双指缩放　·　双击复位</div><nav aria-label="切换视角"><button aria-pressed="true">正面</button><button>看脸</button><button>白耳侧</button><button>虎斑侧</button><button>背影</button></nav></footer>
+<script>
+'use strict';
+const canvas=document.querySelector('canvas'),statusBox=document.getElementById('ready'),btns=[...document.querySelectorAll('nav button')],gl=canvas.getContext('webgl2',{alpha:true,antialias:true,premultipliedAlpha:true,powerPreference:'low-power'});
+const loc=(p,k)=>gl.getUniformLocation(p,k);
+function compile(t,s){const q=gl.createShader(t);gl.shaderSource(q,'#version 300 es\n'+s);gl.compileShader(q);if(!gl.getShaderParameter(q,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(q));return q}
+function program(v,f){let p=gl.createProgram();gl.attachShader(p,compile(gl.VERTEX_SHADER,v));gl.attachShader(p,compile(gl.FRAGMENT_SHADER,f));gl.linkProgram(p);if(!gl.getProgramParameter(p,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(p));return p}
+const vs=`precision highp float;
+layout(location=0) in vec3 pos;
+layout(location=1) in vec2 tex;
+layout(location=2) in vec3 nor;
+layout(location=3) in float occ;
+uniform mat3 rot;
+uniform vec3 focus;
+uniform vec3 view;
+out vec2 uv;out vec3 N;out float ao;out vec3 world;
+void main(){
+vec3 p=rot*(pos-focus);float w=1.-p.z*view.z;gl_Position=vec4(p.x*view.x,p.y*view.y+.052*w,-p.z*.39,w);
+world=pos;uv=tex;N=rot*nor;ao=occ;}`;
+const fs=`precision highp float;
+uniform sampler2D im;
+uniform int part;
+in vec2 uv;in vec3 N;in float ao;in vec3 world;out vec4 col;
+float hash(vec3 p){p=fract(p*.1031);p+=dot(p,p.yzx+33.33);return fract((p.x+p.y)*p.z);}
+void main(){
+if(part==6){
+ vec2 p=world.xz;
+ float a=0.38*exp(-dot(p*vec2(6.4,3.28),p*vec2(6.4,3.28)));
+ vec2 f=vec2(abs(p.x+.003)-.085,p.y-.095),r=vec2(abs(p.x+.020)-.085,p.y+.211);
+ a+=.69*exp(-dot(f*vec2(28.,22.),f*vec2(28.,22.)))+.69*exp(-dot(r*vec2(29.,25.),r*vec2(29.,25.)));
+ col=vec4(.016*a,.024*a,.024*a,a);return;
+}
+vec3 n=normalize(N);
+vec3 base=part==3?vec3(.93,.916,.9):part==4?vec3(.76,.61,.58):texture(im,uv).rgb;
+vec3 k=normalize(vec3(-.52,.74,.65));vec3 f=normalize(vec3(.85,.37,.56));
+float d=.52+.39*max(0.,dot(n,k))+.21*max(0.,dot(n,f))+.065*n.y;
+float edge=pow(max(0.,1.-abs(n.z)),3.4);
+float rim=.35*max(0.,dot(n,normalize(vec3(.58,.8,-.42))))*edge;
+float spec=pow(max(0.,dot(n,normalize(k+vec3(0,0,1)))),part==2?155.:47.);
+vec3 rgb=base*sqrt(max(.18,d)) * (.49+.51*pow(max(.0,ao),.75));
+rgb+=spec*(part==2?.22:part==1?.069:.009)+rim*(.19+.56*base);
+if(part==2)rgb=mix(rgb,base,.50);
+if(part==5||part==3||part==0){
+float grain=hash(floor(world*vec3(5900.,6000.,5000.)))-.5;
+rgb*=1.+grain*.048;}
+rgb*=.75+.25*smoothstep(.0,.028,world.y);
+col=vec4(rgb,1.);}`;
+const presets=[[-.085,.082,.201,.109,-.007,1.0],[-.025,.046,.3,.233,-.009,2.06],[-1.27,.164,.199,0,-.006,.95],[.88,.18,.198,.019,-.007,.95],[3.34,.245,.191,-.054,-.012,.95]];
+let state=presets[0].slice(),current=0,request=0,anim=0,programID,lists=[];
+function draw(){
+ if(!programID||!lists.length)return;
+ let d=Math.min(devicePixelRatio||1,2,1840/Math.max(innerWidth,innerHeight));
+ let W=Math.round(canvas.clientWidth*d),H=Math.round(canvas.clientHeight*d);
+ if(W!==canvas.width||H!==canvas.height){canvas.width=W;canvas.height=H}
+ gl.viewport(0,0,W,H);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+ const [yaw,pitch,Y,Z,X,zoom]=state,c=Math.cos(yaw),s=Math.sin(yaw),h=Math.cos(pitch),k=Math.sin(pitch);
+ let factor=Math.min(1,W/H/(.64+.44*Math.abs(s)),1-.25*Math.abs(k));
+ if(current===1)factor=Math.min(1,W/H/.88);
+ const a=3.32*factor*zoom;
+ gl.uniformMatrix3fv(loc(programID,'rot'),false,[c,-s*k,h*s,0,h,k,-s,-c*k,h*c]);
+ gl.uniform3f(loc(programID,'view'),a*H/W,a,.24);
+ gl.uniform3f(loc(programID,'focus'),X,Y,current===1?Z:Z*Math.pow(c,4)*h);
+ for(let b of lists){if(b.part===6&&pitch<0.001)continue;
+ gl.bindVertexArray(b.vao);gl.uniform1i(loc(programID,'part'),b.part);
+ gl.drawElements(gl.TRIANGLES,b.size,gl.UNSIGNED_INT,0)}
+}
+function redraw(){if(!request)request=requestAnimationFrame(()=>{request=0;draw()})}
+function mesh(values,ids,part){
+ let vao=gl.createVertexArray();gl.bindVertexArray(vao);
+ let buf=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,buf);gl.bufferData(gl.ARRAY_BUFFER,values,gl.STATIC_DRAW);
+ let off=0;[3,2,3,1].forEach((n,j)=>{gl.enableVertexAttribArray(j);gl.vertexAttribPointer(j,n,gl.FLOAT,false,36,off);off+=n*4});
+ let ib=gl.createBuffer();gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,ib);gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,ids,gl.STATIC_DRAW);lists.push({vao,size:ids.length,part})
+}
+async function main(){
+ if(!gl){statusBox.textContent='请使用支持 WebGL 2 的浏览器打开';return}
+ programID=program(vs,fs);gl.useProgram(programID);gl.clearColor(0,0,0,0);gl.enable(gl.DEPTH_TEST);gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
+ let src=await loadModel();
+ let arr=await new Response(new Blob([src]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+ let data=new DataView(arr);let o=0;
+ function int(){o+=4;return data.getUint32(o-4,true)}
+ let length=int(),count=int();
+ let img=await createImageBitmap(new Blob([arr.slice(o,o+length)],{type:'image/webp'}));o+=length;
+ let tx=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,tx);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,img);img.close();gl.generateMipmap(gl.TEXTURE_2D);
+ gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);let ext=gl.getExtension('EXT_texture_filter_anisotropic');if(ext)gl.texParameterf(gl.TEXTURE_2D,ext.TEXTURE_MAX_ANISOTROPY_EXT,Math.min(4,gl.getParameter(ext.MAX_TEXTURE_MAX_ANISOTROPY_EXT)));
+ for(let m=0;m<count;m++){
+ let n=int(),k=int(),material=int(),v=new Float32Array(n*9),tri=new Uint32Array(k);
+ for(let j=0;j<9;j++){
+ let acc=0;
+ for(let i=j;i<v.length;i+=9){
+ if(j<5){acc=(acc+data.getUint16(o,true))&65535;o+=2;v[i]=j<3?((acc<<16)>>16)/68000:acc/65535}
+ else if(j<8){acc=(acc+data.getUint8(o++))&255;v[i]=((acc<<24)>>24)/127}
+ else v[i]=data.getUint8(o++)/255
+ }}
+ let sum=0;for(let j=0;j<k;j++)tri[j]=sum=(sum+int())>>>0;
+ mesh(v,tri,material)
+ }
+ let plane=new Float32Array(36);[[-1,0,1],[1,0,1],[1,0,-1],[-1,0,-1]].forEach((v,i)=>plane.set(v,i*9));
+ mesh(plane,new Uint32Array([0,1,2,0,2,3]),6);
+ statusBox.hidden=true;draw();
+}
+function enable(i){btns.forEach((b,j)=>b.setAttribute('aria-pressed',j===i?'true':'false'))}
+function pose(i){
+ cancelAnimationFrame(anim);let a=state.slice(),b=presets[i].slice();current=i;enable(i);
+ b[0]+=Math.round((a[0]-b[0])/(2*Math.PI))*Math.PI*2;
+ const start=performance.now();
+ function frame(now){let x=Math.min(1,(now-start)/540),t=x*x*(3-2*x);state=b.map((u,j)=>a[j]*(1-t)+u*t);draw();if(x<1)anim=requestAnimationFrame(frame)}
+ if(matchMedia('(prefers-reduced-motion: reduce)').matches){state=b;draw()}else anim=requestAnimationFrame(frame)
+}
+btns.forEach((b,i)=>b.onclick=()=>pose(i));
+const ptr=new Map();let span=0;
+const clamp=(x,a,b)=>Math.max(a,Math.min(x,b));
+function zoom(f){cancelAnimationFrame(anim);state[5]=clamp(state[5]*f,.5,4.1);redraw()}
+function turn(dx,dy){cancelAnimationFrame(anim);state[0]-=dx;state[1]=clamp(state[1]+dy,-1.571,1.571);enable(-1);redraw()}
+canvas.onpointerdown=e=>{cancelAnimationFrame(anim);ptr.set(e.pointerId,[e.clientX,e.clientY]);canvas.setPointerCapture(e.pointerId);span=0};
+canvas.onpointermove=e=>{
+ if(!ptr.has(e.pointerId))return;let p=ptr.get(e.pointerId);ptr.set(e.pointerId,[e.clientX,e.clientY]);
+ if(ptr.size===2){let [a,b]=[...ptr.values()],z=Math.hypot(a[0]-b[0],a[1]-b[1]);if(span>0)zoom(z/span);
+ let s=.42/innerHeight/state[5];state[2]=clamp(state[2]+(e.clientY-p[1])*s,.02,.42);span=z;redraw();return}
+ if(e.shiftKey||e.buttons===2){state[2]=clamp(state[2]+(e.clientY-p[1])*.56/innerHeight/state[5],.03,.41);redraw();return}
+ turn((e.clientX-p[0])*.008,(e.clientY-p[1])*.006)
+};
+canvas.onpointerup=canvas.onlostpointercapture=canvas.onpointercancel=e=>ptr.delete(e.pointerId);
+canvas.oncontextmenu=e=>e.preventDefault();canvas.onwheel=e=>{e.preventDefault();zoom(Math.exp(-e.deltaY*.0011))};
+canvas.ondblclick=()=>pose(0);
+canvas.onkeydown=e=>{const f={ArrowLeft:[-.12,0],ArrowRight:[.12,0],ArrowUp:[0,.09],ArrowDown:[0,-.09]}[e.key];if(f)turn(...f);else if(e.key==='+'||e.key==='=')zoom(1.12);else if(e.key==='-')zoom(.88);else if(e.key==='Home')pose(0)};
+document.getElementById('theme').onclick=()=>document.body.classList.toggle('light');window.addEventListener('resize',redraw);
+async function loadModel(){const r=await fetch('./naitang.bin');if(!r.ok)throw Error('model '+r.status);return r.arrayBuffer()}
+main().catch(e=>{statusBox.hidden=false;statusBox.textContent='加载未完成，请刷新页面重试';console.error(e)});
+</script></body></html>
